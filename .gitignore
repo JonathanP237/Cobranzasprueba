@@ -40,3 +40,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Kiro ### Kiro ###
+/.kiro/
+
+.zip
