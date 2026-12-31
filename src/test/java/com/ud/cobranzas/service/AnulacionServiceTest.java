@@ -85,11 +85,15 @@ class AnulacionServiceTest {
                 .montoRecibido(montoRecibido).fecha(LocalDateTime.of(2026, 1, 20, 9, 0))
                 .anulada(false).build();
 
+        LocalDateTime fechaPagoCierre = LocalDateTime.of(2026, 1, 20, 9, 0);
         List<PagoEntity> pagos = new ArrayList<>(List.of(
                 PagoEntity.builder().id(1).operacionPago(op).cuota(cuotas.get(0))
-                        .tipo("ORDINARIO").monto(new BigDecimal("600000")).build(),
+                        .tipo("ORDINARIO").monto(new BigDecimal("600000")).fechaPago(fechaPagoCierre).build(),
                 PagoEntity.builder().id(2).operacionPago(op).cuota(cuotas.get(1))
-                        .tipo("ORDINARIO").monto(new BigDecimal("600000")).build()));
+                        .tipo("ORDINARIO").monto(new BigDecimal("600000")).fechaPago(fechaPagoCierre).build()));
+
+        // Esta operación es la de cierre del ordinario (su última fecha ORDINARIA == la del crédito).
+        when(pagoRepository.ultimaFechaPagoOrdinario(100)).thenReturn(fechaPagoCierre);
 
         when(operacionPagoRepository.findById(900)).thenReturn(Optional.of(op));
         when(operacionPagoRepository.findByIdForUpdate(900)).thenReturn(Optional.of(op));

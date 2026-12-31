@@ -100,14 +100,18 @@ public class AnulacionService {
         BigDecimal saldoOrd = saldoCredito.saldoOrdinario(credito, cuotas);
 
         // 2) Revertir la devolución de pronto pago SOLO si esta operación fue la que
-        //    cerró el saldo ordinario: era 0 antes y vuelve a ser > 0 tras revertir.
-        //    (Evita revertirla al anular un abono parcial antiguo que no cerró el ordinario.)
+        //    CERRÓ el saldo ordinario. Condiciones:
+        //      - el ordinario estaba en 0 antes y vuelve a ser > 0 tras revertir, y
+        //      - esta operación es el ÚLTIMO pago ordinario del crédito (la que cerró).
+        //    Así, anular un abono parcial anterior (que no fue el cierre) NO revierte la
+        //    devolución vigente, que sigue ligada al pago que realmente cerró el ordinario.
         BigDecimal reingresoDevolucion = BigDecimal.ZERO;
         DevolucionProntoPagoEntity devolucion = devolucionRepository
                 .findByCredito_IdAndAnuladaFalse(credito.getId()).orElse(null);
         boolean revertirDevolucion = devolucion != null
                 && saldoOrdinarioAntes.signum() == 0
-                && saldoOrd.signum() > 0;
+                && saldoOrd.signum() > 0
+                && esOperacionDeCierreOrdinario(credito.getId(), pagos);
         if (revertirDevolucion) {
             reingresoDevolucion = devolucion.getMontoDevuelto();
         }
@@ -172,6 +176,26 @@ public class AnulacionService {
         BigDecimal moraPendiente = moraPendiente(credito, saldoOrd);
         return new AnulacionResponseDto(op.getId(), credito.getId(), credito.getEstado(),
                 saldoOrd, moraPendiente, reingresoDevolucion, cartera.getSaldoDisponible());
+    }
+
+    /**
+     * ¿Es esta operación el ÚLTIMO pago ordinario del crédito (la que cerró el ordinario)?
+     * Compara la fecha máxima de los pagos ORDINARIOS de esta operación con la fecha
+     * máxima de todos los pagos ordinarios no anulados del crédito. Si coinciden, esta
+     * operación es la de cierre; si es anterior, fue un abono parcial previo.
+     */
+    private boolean esOperacionDeCierreOrdinario(Integer creditoId, List<PagoEntity> pagosOperacion) {
+        java.time.LocalDateTime maxDeEstaOp = pagosOperacion.stream()
+                .filter(p -> "ORDINARIO".equals(p.getTipo()))
+                .map(PagoEntity::getFechaPago)
+                .filter(f -> f != null)
+                .max(java.time.LocalDateTime::compareTo)
+                .orElse(null);
+        if (maxDeEstaOp == null) {
+            return false; // esta operación no aportó al ordinario: no pudo cerrarlo
+        }
+        java.time.LocalDateTime maxDelCredito = pagoRepository.ultimaFechaPagoOrdinario(creditoId);
+        return maxDelCredito != null && !maxDeEstaOp.isBefore(maxDelCredito);
     }
 
     /**
