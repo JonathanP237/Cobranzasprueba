@@ -26,17 +26,21 @@ public class PagoEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "operacion_pago_id", nullable = false)
+    private OperacionPagoEntity operacionPago;
+
+    // Nulo cuando el pago se aplica a MORA.
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "cuota_id", nullable = false)
+    @JoinColumn(name = "cuota_id")
     private CuotaEntity cuota;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "gestion_cobro_id")
-    private GestionCobroEntity gestionCobro;
+    @Column(name = "tipo", nullable = false, length = 20)
+    private String tipo;
 
-    @Column(name = "monto", nullable = false, precision = 12, scale = 2)
+    @Column(name = "monto", nullable = false, precision = 14, scale = 2)
     private BigDecimal monto;
 
-    @Column(name = "fecha_pago", nullable = false)
+    @Column(name = "fecha_pago", nullable = false, updatable = false, insertable = false)
     private LocalDateTime fechaPago;
 }

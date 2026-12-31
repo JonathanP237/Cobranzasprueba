@@ -2,20 +2,20 @@ package com.ud.cobranzas.controller;
 
 import java.util.List;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
+import com.ud.cobranzas.model.dto.CarteraResponseDto;
 import com.ud.cobranzas.model.dto.ClienteMorosoDto;
-import com.ud.cobranzas.model.dto.CreditoSobrePromedioDto;
-import com.ud.cobranzas.model.dto.CuotaVencidaDto;
-import com.ud.cobranzas.model.dto.RecaudoDto;
-import com.ud.cobranzas.model.dto.ResumenCarteraDto;
-import com.ud.cobranzas.model.dto.ResumenMaterializadoDto;
+import com.ud.cobranzas.model.dto.CreditoResponseDto;
+import com.ud.cobranzas.model.dto.MovimientoResponseDto;
+import com.ud.cobranzas.model.dto.PagoDiaDto;
+import com.ud.cobranzas.model.dto.ReasignacionResponseDto;
 import com.ud.cobranzas.model.entity.CobradorEntity;
 import com.ud.cobranzas.service.ReportesService;
 
@@ -26,95 +26,60 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ReportesController {
 
-        private final ReportesService reportesService;
+    private final ReportesService reportesService;
 
-        @GetMapping("/recaudos")
-        public ResponseEntity<List<RecaudoDto>> historialRecaudos(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
+    // COBRADOR (sus carteras) y ADMIN (todas, con filtros).
 
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
+    @GetMapping("/clientes-morosos")
+    public ResponseEntity<List<ClienteMorosoDto>> clientesMorosos(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity usuario) {
+        return ResponseEntity.ok(reportesService.clientesMorosos(usuario, cobradorId, carteraId));
+    }
 
-                return ResponseEntity.ok(
-                                reportesService.obtenerRecaudos(
-                                                cobradorAuth.getId()));
-        }
+    @GetMapping("/pagos-dia")
+    public ResponseEntity<List<PagoDiaDto>> pagosDia(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity usuario) {
+        return ResponseEntity.ok(reportesService.pagosDia(usuario, cobradorId, carteraId));
+    }
 
-        @GetMapping("/creditos-sobre-promedio")
-        public ResponseEntity<List<CreditoSobrePromedioDto>> creditosSobrePromedio(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
+    @GetMapping("/creditos")
+    public ResponseEntity<List<CreditoResponseDto>> creditos(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity usuario) {
+        return ResponseEntity.ok(reportesService.creditos(usuario, cobradorId, carteraId));
+    }
 
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
+    // ADMIN (vistas globales).
 
-                return ResponseEntity.ok(
-                                reportesService.obtenerCreditosSobrePromedio(
-                                                cobradorAuth.getId()));
-        }
+    @GetMapping("/carteras")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CarteraResponseDto>> carteras(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity admin) {
+        return ResponseEntity.ok(reportesService.estadoCarteras(admin, cobradorId, carteraId));
+    }
 
-        @GetMapping("/cartera")
-        public ResponseEntity<ResumenCarteraDto> resumenCartera(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
+    @GetMapping("/movimientos")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<MovimientoResponseDto>> movimientos(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity admin) {
+        return ResponseEntity.ok(reportesService.movimientos(admin, cobradorId, carteraId));
+    }
 
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
-
-                return ResponseEntity.ok(
-                                reportesService.obtenerResumenCartera(
-                                                cobradorAuth.getId()));
-        }
-
-        @GetMapping("/clientes-morosos")
-        public ResponseEntity<List<ClienteMorosoDto>> clientesMorosos(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
-
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
-
-                return ResponseEntity.ok(
-                                reportesService.obtenerClientesMorosos(
-                                                cobradorAuth.getId()));
-        }
-
-        @GetMapping("/cuotas-vencidas")
-        public ResponseEntity<List<CuotaVencidaDto>> cuotasVencidas(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
-
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
-
-                return ResponseEntity.ok(
-                                reportesService.obtenerCuotasVencidas(
-                                                cobradorAuth.getId()));
-        }
-
-        @GetMapping("/resumen-materializado")
-        public ResponseEntity<List<ResumenMaterializadoDto>> resumenMaterializado(
-                        @AuthenticationPrincipal CobradorEntity cobradorAuth) {
-
-                if (cobradorAuth == null) {
-                        throw new ResponseStatusException(
-                                        HttpStatus.UNAUTHORIZED,
-                                        "Debes iniciar sesión.");
-                }
-
-                return ResponseEntity.ok(
-                                reportesService.obtenerResumenMaterializado(
-                                                cobradorAuth.getId()));
-        }
+    @GetMapping("/reasignaciones")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<ReasignacionResponseDto>> reasignaciones(
+            @RequestParam(required = false) Integer cobradorId,
+            @RequestParam(required = false) Integer carteraId,
+            @AuthenticationPrincipal CobradorEntity admin) {
+        return ResponseEntity.ok(reportesService.reasignaciones(admin, cobradorId, carteraId));
+    }
 }

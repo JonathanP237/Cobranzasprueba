@@ -12,4 +12,5 @@ public class AuthResponseDto {
     private Integer cobradorId;
     private String username;
     private String nombreCobrador;
+    private String rol;
 }

@@ -19,26 +19,25 @@ import lombok.Setter;
 
 @Entity
 @Table(name = "clientes")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ClienteEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "cobrador_id", nullable = false)
-    private CobradorEntity cobrador;
+    @JoinColumn(name = "cartera_id", nullable = false)
+    private CarteraEntity cartera;
 
     @Column(name = "nombre_cliente", nullable = false, length = 150)
     private String nombreCliente;
 
-    @Column(name = "telefono_cliente", length = 30)
+    @Column(name = "telefono_cliente", nullable = false, length = 30)
     private String telefonoCliente;
 
-    @Column(name = "fecha_creacion", nullable = false, updatable = false)
+    @Column(name = "direccion", nullable = false, length = 255)
+    private String direccion;
+
+    @Column(name = "fecha_creacion", nullable = false, updatable = false, insertable = false)
     private LocalDateTime fechaCreacion;
 }
