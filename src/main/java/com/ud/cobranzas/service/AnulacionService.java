@@ -107,12 +107,12 @@ public class AnulacionService {
         //    devolución vigente, que sigue ligada al pago que realmente cerró el ordinario.
         BigDecimal reingresoDevolucion = BigDecimal.ZERO;
         DevolucionProntoPagoEntity devolucion = devolucionRepository
-                .findByCredito_IdAndAnuladaFalse(credito.getId()).orElse(null);
-        boolean revertirDevolucion = devolucion != null
-                && saldoOrdinarioAntes.signum() == 0
-                && saldoOrd.signum() > 0
-                && esOperacionDeCierreOrdinario(credito.getId(), pagos);
-        if (revertirDevolucion) {
+                .findByCredito_IdAndAnuladaFalse(credito.getId())
+                .filter(d -> saldoOrdinarioAntes.signum() == 0
+                        && saldoOrd.signum() > 0
+                        && esOperacionDeCierreOrdinario(credito.getId(), pagos))
+                .orElse(null);
+        if (devolucion != null) {
             reingresoDevolucion = devolucion.getMontoDevuelto();
         }
 
@@ -127,7 +127,7 @@ public class AnulacionService {
 
         // 4) Aplicar la reversión de la devolución (movimiento compensatorio que
         //    referencia el movimiento DEVOLUCION original).
-        if (revertirDevolucion) {
+        if (devolucion != null) {
             devolucion.setAnulada(true);
             devolucionRepository.save(devolucion);
             cartera.setSaldoDisponible(cartera.getSaldoDisponible().add(reingresoDevolucion));

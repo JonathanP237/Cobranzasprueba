@@ -134,9 +134,9 @@ abstract class IntegracionBase {
         return cr;
     }
 
-    /** Limpia TODO lo que crearon las carteras/cobradores de esta prueba (orden FK inverso). */
+    /** Elimina los datos que creó cada prueba (carteras y cobradores) en orden inverso de FK. */
     @AfterEach
-    void limpiar() {
+    protected void limpiar() {
         Deque<Integer> carteras = new ArrayDeque<>(carterasCreadas);
         for (Integer carteraId : carteras) {
             // Movimientos: primero los ANULACION (referencian otros movimientos), luego el resto.
