@@ -1,10 +1,9 @@
 package com.ud.cobranzas.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
+import com.ud.cobranzas.exception.ApiException;
 import com.ud.cobranzas.model.dto.AuthResponseDto;
 import com.ud.cobranzas.model.dto.LoginRequestDto;
 import com.ud.cobranzas.model.entity.CobradorEntity;
@@ -22,33 +21,33 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
 
     public AuthResponseDto login(LoginRequestDto request) {
+        // Mensaje unico para no exponer si el usuario existe (anti-enumeracion).
+        final String credencialesInvalidas = "Credenciales inválidas.";
+
         if (request.getUsername() == null || request.getPassword() == null) {
-            throw new IllegalArgumentException("Usuario y contraseña requeridos.");
+            throw ApiException.unauthorized(credencialesInvalidas);
         }
 
-        CobradorEntity cobrador = cobradorRepository.findByUsername(request.getUsername().trim().toLowerCase())
-                .orElseThrow(() -> new SecurityException("Credenciales inválidas: Cobrador no encontrado."));
+        CobradorEntity cobrador = cobradorRepository
+                .findByUsername(request.getUsername().trim().toLowerCase())
+                .orElseThrow(() -> ApiException.unauthorized(credencialesInvalidas));
 
-        if (!cobrador.getActivo()) {
-            throw new SecurityException("Acceso denegado: Cobrador inactivo.");
+        // Usuario inactivo o contraseña incorrecta devuelven el MISMO 401.
+        if (!Boolean.TRUE.equals(cobrador.getActivo())
+                || !passwordEncoder.matches(request.getPassword(), cobrador.getPassword())) {
+            throw ApiException.unauthorized(credencialesInvalidas);
         }
 
-        if (!passwordEncoder.matches(
-                request.getPassword(),
-                cobrador.getPassword())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Credenciales inválidas.");
-        }
-
-        String token = jwtService.generateToken(cobrador.getId(), cobrador.getUsername(), cobrador.getNombreCobrador());
+        String token = jwtService.generateToken(
+                cobrador.getId(), cobrador.getUsername(),
+                cobrador.getNombreCobrador(), cobrador.getRol());
 
         return AuthResponseDto.builder()
                 .token(token)
                 .cobradorId(cobrador.getId())
                 .username(cobrador.getUsername())
                 .nombreCobrador(cobrador.getNombreCobrador())
+                .rol(cobrador.getRol())
                 .build();
     }
 }

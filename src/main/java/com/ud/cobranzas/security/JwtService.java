@@ -18,20 +18,21 @@ import io.jsonwebtoken.security.Keys;
 public class JwtService {
 
     @Value("${jwt.secret}")
-private String secretKey;
+    private String secretKey;
 
-@Value("${jwt.expiration}")
-private long jwtExpiration;
+    @Value("${jwt.expiration}")
+    private long jwtExpiration;
 
     private SecretKey getSignInKey() {
         byte[] keyBytes = secretKey.getBytes(StandardCharsets.UTF_8);
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
-    public String generateToken(Integer cobradorId, String username, String nombreCobrador) {
+    public String generateToken(Integer cobradorId, String username, String nombreCobrador, String rol) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("cobradorId", cobradorId);
         claims.put("nombre", nombreCobrador);
+        claims.put("rol", rol);
 
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpiration);
@@ -59,6 +60,10 @@ private long jwtExpiration;
 
     public Integer extractCobradorId(String token) {
         return extractAllClaims(token).get("cobradorId", Integer.class);
+    }
+
+    public String extractRol(String token) {
+        return extractAllClaims(token).get("rol", String.class);
     }
 
     public boolean isTokenValid(String token) {
