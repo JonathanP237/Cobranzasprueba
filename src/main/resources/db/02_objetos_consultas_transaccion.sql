@@ -1,209 +1,91 @@
 -- ============================================================================
--- SISTEMA DE CARTERA | 02_objetos_consultas_transaccion.sql
--- Ejecutar DESPUES de 01_ddl_esquema.sql, en una base NUEVA.
--- Objetos: 2 JOIN, 2 subconsultas, 1 vista normal, 1 materializada,
--- y la funcion simple de registro de pagos llamada por PagoRepository.java.
--- No contiene la transaccion historica de refinanciacion, sustituida en el
--- alcance academico por el registro de pago simple.
--- IMPORTANTE: CREATE MATERIALIZED VIEW no es idempotente: ejecutar una vez.
+-- 02_objetos_consultas_transaccion.sql  (esquema objetivo)
+-- Vistas NORMALES de reporte por cartera (sin materializadas, §14.6).
+-- Siempre frescas. Sin funciones/triggers: la logica financiera vive en Java.
+-- La MORA no se calcula aqui (depende de fecha/congelacion en servicios Java);
+-- estas vistas reportan saldos ordinarios y estado contable.
+-- Ejecutar DESPUES de 01_ddl_esquema.sql.
 -- ============================================================================
 BEGIN;
 
--- [1] JOIN INNER: pagos efectivos del cobrador; omite cuotas sin pago.
-CREATE OR REPLACE FUNCTION fn_reporte_pagos_inner_join(p_cobrador_id INTEGER)
-RETURNS TABLE (
-    cobrador_id INTEGER,
-    nombre_cobrador VARCHAR(150),
-    nombre_cliente VARCHAR(150),
-    credito_id INTEGER,
-    cuota_numero INTEGER,
-    pago_id INTEGER,
-    monto_abono NUMERIC(12,2),
-    fecha_pago TIMESTAMP
-) LANGUAGE SQL STABLE AS $$
-    SELECT cob.id, cob.nombre_cobrador, cl.nombre_cliente,
-           cr.id, cu.numero_cuota, p.id, p.monto, p.fecha_pago
-    FROM creditos cr
-    INNER JOIN cobradores cob ON cob.id = cr.cobrador_id
-    INNER JOIN clientes cl ON cl.id = cr.cliente_id
-    INNER JOIN cuotas cu ON cu.credito_id = cr.id
-    INNER JOIN pagos p ON p.cuota_id = cu.id
-    WHERE cr.cobrador_id = p_cobrador_id;
-$$;
-
--- [2] JOIN LEFT: incluso un cobrador sin creditos retorna una fila con 0.
-CREATE OR REPLACE FUNCTION fn_reporte_cartera_left_join(p_cobrador_id INTEGER)
-RETURNS TABLE (
-    cobrador_id INTEGER,
-    nombre_cobrador VARCHAR(150),
-    total_creditos BIGINT,
-    total_capital NUMERIC,
-    total_interes NUMERIC,
-    cartera_bruta NUMERIC
-) LANGUAGE SQL STABLE AS $$
-    SELECT cob.id, cob.nombre_cobrador, COUNT(cr.id),
-           COALESCE(SUM(cr.monto),0),
-           COALESCE(SUM(ROUND(cr.monto * cr.tasa_interes / 100,2)),0),
-           COALESCE(SUM(cr.monto + ROUND(cr.monto * cr.tasa_interes / 100,2)),0)
-    FROM cobradores cob
-    LEFT JOIN creditos cr ON cr.cobrador_id = cob.id
-    WHERE cob.id = p_cobrador_id
-    GROUP BY cob.id, cob.nombre_cobrador;
-$$;
-
--- [3] SUBCONSULTA ESCALAR: capital por encima del promedio general.
-CREATE OR REPLACE FUNCTION fn_reporte_creditos_promedio(p_cobrador_id INTEGER)
-RETURNS TABLE (
-    credito_id INTEGER,
-    nombre_cliente VARCHAR(150),
-    capital NUMERIC(12,2),
-    tasa_pct NUMERIC(5,2),
-    estado VARCHAR(20),
-    exceso_sobre_promedio NUMERIC
-) LANGUAGE SQL STABLE AS $$
-    SELECT cr.id, cl.nombre_cliente, cr.monto,
-           cr.tasa_interes, cr.estado,
-           ROUND(cr.monto - (SELECT AVG(monto) FROM creditos), 2)
-    FROM creditos cr
-    JOIN clientes cl ON cl.id = cr.cliente_id
-    WHERE cr.cobrador_id = p_cobrador_id
-      AND cr.monto > (SELECT AVG(monto) FROM creditos);
-$$;
-
--- [4] SUBCONSULTA CORRELACIONADA EXISTS: clientes con cuota en mora y saldo.
-CREATE OR REPLACE FUNCTION fn_reporte_clientes_morosos_exists(
-    p_cobrador_id INTEGER
-) RETURNS TABLE (
-    cliente_id INTEGER,
-    nombre_cliente VARCHAR(150),
-    telefono_cliente VARCHAR(30)
-) LANGUAGE SQL STABLE AS $$
-    SELECT cl.id, cl.nombre_cliente, cl.telefono_cliente
-    FROM clientes cl
-    WHERE cl.cobrador_id = p_cobrador_id
-      AND EXISTS (
-        SELECT 1
-        FROM creditos cr
-        JOIN cuotas cu ON cu.credito_id = cr.id
-        WHERE cr.cliente_id = cl.id
-          AND cr.cobrador_id = p_cobrador_id
-          AND cr.estado = 'AL_DIA'
-          AND cu.estado = 'PENDIENTE'
-          AND cu.fecha_vencimiento < CURRENT_DATE
-          AND cu.monto_cuota > (
-              SELECT COALESCE(SUM(p.monto),0)
-              FROM pagos p WHERE p.cuota_id = cu.id
-          )
-      );
-$$;
-
--- [5] VISTA NORMAL: cuotas vencidas con saldo actual (NO almacenado).
-CREATE OR REPLACE VIEW vista_cuotas_vencidas AS
+-- [1] Estado financiero por cartera: capital colocado y dinero disponible.
+--     capital_colocado y dinero_recuperado se DERIVAN de movimientos_cartera.
+--     NOTA: los totales por tipo son BRUTOS (no netean anulaciones). Una ANULACION
+--     genera su propio movimiento compensatorio (ENTRADA o SALIDA) que se refleja
+--     en total_anulaciones_entrada / total_anulaciones_salida; para un neto por
+--     concepto hay que restar la anulacion correspondiente. El saldo real de la
+--     cartera es siempre ca.saldo_disponible (materializado).
+--     Reconciliacion: saldo_disponible = capital_inicial + (todas las ENTRADAS) - (todas las SALIDAS).
+CREATE OR REPLACE VIEW vista_estado_cartera AS
 SELECT
-    cu.id AS cuota_id,
-    cl.id AS cliente_id,
-    cr.id AS credito_id,
-    cr.cobrador_id,
+    ca.id                         AS cartera_id,
+    ca.nombre                     AS nombre_cartera,
+    ca.cobrador_id,
+    cob.nombre_cobrador,
+    ca.capital_inicial,
+    ca.saldo_disponible,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'APORTE'    AND m.direccion = 'ENTRADA'), 0) AS total_aportes,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'DESEMBOLSO' AND m.direccion = 'SALIDA'),  0) AS total_desembolsado,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'PAGO'       AND m.direccion = 'ENTRADA'), 0) AS total_recaudado,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'RETIRO'     AND m.direccion = 'SALIDA'),  0) AS total_retiros,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'DEVOLUCION' AND m.direccion = 'SALIDA'),  0) AS total_devoluciones,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'ANULACION'  AND m.direccion = 'ENTRADA'), 0) AS total_anulaciones_entrada,
+    COALESCE(SUM(m.monto) FILTER (WHERE m.tipo = 'ANULACION'  AND m.direccion = 'SALIDA'),  0) AS total_anulaciones_salida
+FROM carteras ca
+JOIN cobradores cob ON cob.id = ca.cobrador_id
+LEFT JOIN movimientos_cartera m ON m.cartera_id = ca.id
+GROUP BY ca.id, ca.nombre, ca.cobrador_id, cob.nombre_cobrador,
+         ca.capital_inicial, ca.saldo_disponible;
+
+-- [2] Resumen por credito: total ordinario, pagado y saldo ordinario pendiente.
+CREATE OR REPLACE VIEW vista_resumen_creditos AS
+SELECT
+    cr.id                         AS credito_id,
+    cr.cartera_id,
+    cr.cliente_id,
+    cl.nombre_cliente,
+    cr.capital,
+    cr.tasa_interes,
+    cr.total_ordinario,
+    cr.frecuencia_pago,
+    cr.fecha_inicio,
+    cr.fecha_fin,
+    cr.estado,
+    COALESCE(SUM(cu.monto_pagado), 0)::NUMERIC(14,2)                 AS total_pagado_ordinario,
+    GREATEST(cr.total_ordinario - COALESCE(SUM(cu.monto_pagado), 0), 0)::NUMERIC(14,2)
+                                                                     AS saldo_ordinario_pendiente,
+    cr.monto_mora_congelado,
+    cr.mora_pagada,
+    cr.fecha_congelacion_mora
+FROM creditos cr
+JOIN clientes cl ON cl.id = cr.cliente_id
+LEFT JOIN cuotas cu ON cu.credito_id = cr.id
+GROUP BY cr.id, cr.cartera_id, cr.cliente_id, cl.nombre_cliente, cr.capital,
+         cr.tasa_interes, cr.total_ordinario, cr.frecuencia_pago, cr.fecha_inicio,
+         cr.fecha_fin, cr.estado, cr.monto_mora_congelado, cr.mora_pagada,
+         cr.fecha_congelacion_mora;
+
+-- [3] Cuotas pendientes con saldo, para cobro y reporte de "pagos del dia".
+CREATE OR REPLACE VIEW vista_cuotas_pendientes AS
+SELECT
+    cu.id                         AS cuota_id,
+    cu.credito_id,
+    cr.cartera_id,
+    cl.id                         AS cliente_id,
     cl.nombre_cliente,
     cl.telefono_cliente,
-    cob.nombre_cobrador,
+    cl.direccion,
     cu.numero_cuota,
     cu.monto_cuota,
+    cu.monto_pagado,
+    (cu.monto_cuota - cu.monto_pagado)::NUMERIC(14,2) AS saldo_cuota,
     cu.fecha_vencimiento,
-    CURRENT_DATE - cu.fecha_vencimiento AS dias_de_mora,
-    cr.tasa_interes AS tasa_credito,
-    ROUND(cr.monto * cr.tasa_interes / 100,2) AS interes_credito,
-    COALESCE(ab.total_pagado,0)::NUMERIC(14,2) AS pagado_cuota,
-    (cu.monto_cuota - COALESCE(ab.total_pagado,0))::NUMERIC(14,2)
-        AS saldo_cuota
+    cu.estado
 FROM cuotas cu
 JOIN creditos cr ON cr.id = cu.credito_id
 JOIN clientes cl ON cl.id = cr.cliente_id
-JOIN cobradores cob ON cob.id = cr.cobrador_id
-LEFT JOIN (
-    SELECT cuota_id, SUM(monto) AS total_pagado
-    FROM pagos GROUP BY cuota_id
-) ab ON ab.cuota_id = cu.id
-WHERE cr.estado = 'AL_DIA'
-  AND cu.estado = 'PENDIENTE'
-  AND cu.fecha_vencimiento < CURRENT_DATE
-  AND cu.monto_cuota > COALESCE(ab.total_pagado,0);
-
--- [6] VISTA MATERIALIZADA: fotografia financiera POR CREDITO.
-CREATE MATERIALIZED VIEW vista_resumen_creditos AS
-SELECT
-    cr.id AS credito_id,
-    cr.cliente_id,
-    cr.cobrador_id,
-    cl.nombre_cliente,
-    cob.nombre_cobrador,
-    cr.frecuencia_pago,
-    cr.monto AS capital_prestado,
-    cr.tasa_interes AS tasa_pct,
-    ROUND(cr.monto * cr.tasa_interes / 100,2) AS interes_generado,
-    cr.monto + ROUND(cr.monto * cr.tasa_interes / 100,2)
-        AS total_a_recaudar,
-    cr.estado AS estado_credito,
-    COALESCE(SUM(cu.monto_cuota),0)::NUMERIC(14,2)
-        AS suma_cuotas_programadas,
-    COALESCE(SUM(ab.total_pagado),0)::NUMERIC(14,2)
-        AS total_recaudado,
-    GREATEST(
-        cr.monto + ROUND(cr.monto * cr.tasa_interes / 100,2)
-        - COALESCE(SUM(ab.total_pagado),0), 0
-    )::NUMERIC(14,2) AS saldo_pendiente,
-    (
-      cr.estado = 'AL_DIA'
-      AND COALESCE(SUM(ab.total_pagado),0) >=
-          ROUND(cr.monto * cr.tasa_interes / 100,2)
-    ) AS interes_cubierto_apto_refinanciar
-FROM creditos cr
-JOIN clientes cl ON cl.id = cr.cliente_id
-JOIN cobradores cob ON cob.id = cr.cobrador_id
-LEFT JOIN cuotas cu ON cu.credito_id = cr.id
-LEFT JOIN (
-    SELECT cuota_id, SUM(monto) AS total_pagado
-    FROM pagos GROUP BY cuota_id
-) ab ON ab.cuota_id = cu.id
-GROUP BY cr.id, cl.id, cob.id
-WITH DATA;
-
-CREATE UNIQUE INDEX idx_mv_resumen_creditos
-    ON vista_resumen_creditos(credito_id);
-CREATE INDEX idx_mv_resumen_cobrador
-    ON vista_resumen_creditos(cobrador_id);
-
--- [7] TRANSACCION DE PAGO (version SIMPLE solicitada para Bases de Datos).
-CREATE OR REPLACE FUNCTION fn_registrar_pago(
-    p_cuota_id INTEGER,
-    p_gestion_id INTEGER,
-    p_monto NUMERIC,
-    p_pago_completo BOOLEAN
-) RETURNS INTEGER LANGUAGE plpgsql AS $$
-DECLARE v_pago_id INTEGER;
-BEGIN
-    INSERT INTO pagos(cuota_id,gestion_cobro_id,monto,fecha_pago)
-    VALUES(p_cuota_id,p_gestion_id,p_monto,CURRENT_TIMESTAMP)
-    RETURNING id INTO v_pago_id;
-
-    IF p_pago_completo THEN
-        UPDATE cuotas SET estado = 'PAGADA'
-        WHERE id = p_cuota_id;
-    END IF;
-
-    RETURN v_pago_id;
-END;
-$$;
+WHERE cu.estado = 'PENDIENTE'
+  AND cr.estado = 'ABIERTO';
 
 COMMIT;
-
--- CONSULTAS DE REFERENCIA (ejecutar manualmente en base con datos):
--- SELECT * FROM fn_reporte_pagos_inner_join(1);
--- SELECT * FROM fn_reporte_cartera_left_join(1);
--- SELECT * FROM fn_reporte_creditos_promedio(1);
--- SELECT * FROM fn_reporte_clientes_morosos_exists(1);
--- SELECT * FROM vista_cuotas_vencidas;
--- SELECT * FROM vista_resumen_creditos;
--- REFRESH MATERIALIZED VIEW vista_resumen_creditos;
--- REFRESH MATERIALIZED VIEW CONCURRENTLY vista_resumen_creditos;
--- NOTA: el indicador de interes de la vista materializada NO autoriza refinanciar.
+-- Fin de vistas de reporte. Continuar con 03_pruebas_consultas_vistas_transaccion.sql
