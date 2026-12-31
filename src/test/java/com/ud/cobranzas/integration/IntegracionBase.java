@@ -20,16 +20,12 @@ import com.ud.cobranzas.model.entity.ClienteEntity;
 import com.ud.cobranzas.model.entity.CobradorEntity;
 import com.ud.cobranzas.model.entity.CreditoEntity;
 import com.ud.cobranzas.model.entity.CuotaEntity;
-import com.ud.cobranzas.repository.CarteraReasignacionRepository;
 import com.ud.cobranzas.repository.CarteraRepository;
 import com.ud.cobranzas.repository.ClienteRepository;
 import com.ud.cobranzas.repository.CobradorRepository;
 import com.ud.cobranzas.repository.CreditoRepository;
 import com.ud.cobranzas.repository.CuotaRepository;
-import com.ud.cobranzas.repository.DevolucionProntoPagoRepository;
 import com.ud.cobranzas.repository.MovimientoCarteraRepository;
-import com.ud.cobranzas.repository.OperacionPagoRepository;
-import com.ud.cobranzas.repository.PagoRepository;
 import com.ud.cobranzas.service.CronogramaCuotas;
 
 /**
@@ -48,14 +44,10 @@ abstract class IntegracionBase {
 
     @Autowired protected CobradorRepository cobradorRepository;
     @Autowired protected CarteraRepository carteraRepository;
-    @Autowired protected CarteraReasignacionRepository reasignacionRepository;
     @Autowired protected ClienteRepository clienteRepository;
     @Autowired protected CreditoRepository creditoRepository;
     @Autowired protected CuotaRepository cuotaRepository;
-    @Autowired protected OperacionPagoRepository operacionPagoRepository;
-    @Autowired protected PagoRepository pagoRepository;
     @Autowired protected MovimientoCarteraRepository movimientoRepository;
-    @Autowired protected DevolucionProntoPagoRepository devolucionRepository;
     @Autowired protected PasswordEncoder passwordEncoder;
     @Autowired protected JdbcTemplate jdbc;
     @Autowired protected CronogramaCuotas cronograma;
