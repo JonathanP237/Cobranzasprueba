@@ -1,4 +1,3 @@
-
 package com.ud.cobranzas.model.dto;
 
 import java.math.BigDecimal;
@@ -9,24 +8,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
+/** Alta de crédito. El interés (20%) y las cuotas los calcula el servicio. */
 public record CreditoRequestDto(
-
-    @NotNull
-    Integer clienteId,
-
-    @NotNull
-    @Positive
-    @Digits(integer = 10, fraction = 2)
-    BigDecimal monto,
-
-    @NotNull
-    LocalDate fechaInicio,
-
-    @NotNull
-    LocalDate fechaLimite,
-
-    @NotNull
-    @Pattern(regexp = "DIARIA|SEMANAL|QUINCENAL|MENSUAL")
-    String frecuenciaPago
-
-) {}
+        @NotNull Integer clienteId,
+        @NotNull @Positive @Digits(integer = 14, fraction = 0) BigDecimal capital,
+        @NotNull @Pattern(regexp = "DIARIA|SEMANAL|QUINCENAL|MENSUAL") String frecuenciaPago,
+        @NotNull LocalDate fechaInicio) {
+}
